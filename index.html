@@ -662,7 +662,7 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
 <body>
 
 <div class="header">
-  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v5-nov · 1406 preg.</small></div>
+  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v6-nov · 1406 preg.</small></div>
   <div id="user-chip-wrap" style="margin-right:4px"></div>
   <div class="header-nav">
     <button class="pill active" id="pill-home" onclick="navTo('home')">Inicio</button>
@@ -1279,7 +1279,7 @@ function listenSavedExams() {
     // Ordenar por fecha desc en cliente (sin orderBy en Firestore)
     savedExams.sort((a, b) => new Date(b.date) - new Date(a.date));
     // Solo refrescar home si no hay resultados de examen visibles
-    if (currentNav === 'home' && !document.querySelector('.results-screen')) showHome();
+    if (currentNav === 'home' && document.querySelector('#main-inner .home-hero')) showHome(); // solo si de verdad se está viendo el inicio (no un test en curso)
   }, (error) => {
     console.warn('Error escuchando exámenes:', error);
   });
@@ -1363,7 +1363,7 @@ function listenSharedQuestions() {
       const skip = new Set(customQuestions.filter(q => q.override || q._deleted).map(q => q.id));
       allQuestions = BASE_QUESTIONS.filter(q => !skip.has(q.id)).concat(customQuestions.filter(q => !q._deleted));
       buildSidebar();
-      if (currentNav === 'home') showHome();
+      if (currentNav === 'home' && document.querySelector('#main-inner .home-hero')) showHome(); // no interrumpir un test en curso
     }
   }, (error) => {
     console.warn('Error escuchando preguntas compartidas:', error);
