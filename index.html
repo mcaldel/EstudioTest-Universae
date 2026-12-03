@@ -410,6 +410,13 @@
   .toast { padding: 10px 14px; background: var(--success-bg); border: 1px solid rgba(29,158,117,0.3); color: var(--success-text); border-radius: var(--radius-sm); font-size: 13px; margin-top: 1rem; display: none; }
   .toast.err { background: var(--danger-bg); border-color: rgba(216,90,48,0.3); color: var(--danger-text); }
 
+  /* ESTRELLAS */
+  .star-btn { background: none; border: 1px solid var(--border2); border-radius: 100px; padding: 3px 12px; font-size: 12px; color: var(--muted); cursor: pointer; font-family: inherit; }
+  .star-btn.on { color: #e8b021; border-color: #e8b021; background: rgba(232,176,33,0.12); }
+  .tema-row { display:flex; align-items:center; gap:10px; margin-bottom:8px; font-size:12px; }
+  .tema-row .tema-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tema-bar { width:90px; height:8px; border-radius:4px; background:var(--surface2); overflow:hidden; flex-shrink:0; }
+  .tema-bar > div { height:100%; border-radius:4px; }
   /* FAILED */
   .failed-header { display: flex; align-items: center; gap: 12px; margin-bottom: 1.5rem; flex-wrap: wrap; }
   .failed-header h2 { font-family: 'Syne', ui-rounded, -apple-system, 'SF Pro Rounded', 'Helvetica Neue', system-ui, sans-serif; font-size: 1.2rem; font-weight: 700; color: var(--danger-text); }
@@ -660,7 +667,7 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
 <body>
 
 <div class="header">
-  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v17-dic · 1396 preg.</small></div>
+  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v19-dic · 1396 preg.</small></div>
   <div id="user-chip-wrap" style="margin-right:4px"></div>
   <div class="header-nav">
     <button class="pill active" id="pill-home" onclick="navTo('home')">Inicio</button>
@@ -1411,6 +1418,9 @@ let savedExams = [];       // { id, date, oposicion, score, nota, answers:[{qid,
 let examAnswers = [];      // answers during exam mode: index -> chosen option (-1 = skipped)
 let examReviewId = null;   // id of exam being reviewed
 let questionStats = {};    // {qid: {asked:N, wrong:N}}
+let failStreak = {};       // {qid: aciertos seguidos desde que se falló} (2 = sale de falladas)
+let srs = {};              // repetición espaciada {qid: {box:0-5, due:timestamp}}
+let starredIds = new Set();// preguntas marcadas con estrella
 let streak = { count: 0, lastDate: null };
 let examTimer = null;      // interval id for exam countdown
 let editingId = null;
@@ -1439,6 +1449,9 @@ function loadData() {
   cargarAsignaturasPropias(d);
   if (importarPreguntasEmbebidas()) seedJustApplied = true;
   questionStats = d.questionStats || {};   // {qid: {asked:N, wrong:N}}
+  failStreak = d.failStreak || {};
+  srs = d.srs || {};
+  starredIds = new Set(d.starredIds || []);
   streak = d.streak || { count: 0, lastDate: null };
   // savedExams loaded from Firestore via listenSavedExams()
   subjects = (d.subjects && Object.keys(d.subjects).length > 0) ? d.subjects : {};
@@ -1458,6 +1471,9 @@ function saveData() {
     subjects,
     oposiciones,
     questionStats,
+    failStreak,
+    srs,
+    starredIds: Array.from(starredIds),
     streak,
     seedDone,
     embebidasQ,
@@ -1808,7 +1824,6 @@ function showOposicionHome(opId) {
   const opUnseen = opQs.filter(q => !seenIds.has(q.id)).length;
   const opExams = savedExams.filter(e => e.oposicion === opId).length;
   const enoughForExam = opQs.length >= 10;
-
   const ic = {
     aleatorio: '<svg viewBox="0 0 18 18" fill="none"><path d="M3 5h2l2 3-2 3H3" stroke="var(--warning)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 5h-2l-2 3 2 3h2" stroke="var(--warning)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 5h4M7 11h4" stroke="var(--warning)" stroke-width="1.3" stroke-linecap="round" opacity=".5"/></svg>',
     exam: '<svg viewBox="0 0 18 18" fill="none"><rect x="2.5" y="2.5" width="13" height="13" rx="3" stroke="var(--accent)" stroke-width="1.3"/><path d="M5.5 6h7M5.5 9h7M5.5 12h4" stroke="var(--accent)" stroke-width="1.2" stroke-linecap="round"/></svg>',
@@ -1818,11 +1833,28 @@ function showOposicionHome(opId) {
     warn: '<svg viewBox="0 0 10 10" fill="none"><path d="M5 1.5l4 7H1l4-7z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M5 4.5v2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/><circle cx="5" cy="8" r=".5" fill="currentColor"/></svg>'
   };
 
+  const opToca = opQs.filter(toca).length;
+  const opStar = opQs.filter(q => starredIds.has(q.id)).length;
+  const starCard = opStar > 0
+    ? `<div class="mode-card" style="border-color:rgba(232,176,33,0.4)" onclick="startStarredQuiz('${opId}')">
+        <div class="mode-icon-wrap" style="background:rgba(232,176,33,0.14);font-size:18px;color:#e8b021">★</div>
+        <div class="mode-title" style="color:#e8b021">Preguntas marcadas</div>
+        <div class="mode-desc">Practica las preguntas que has marcado con estrella.</div>
+        <div class="mode-pill" style="background:rgba(232,176,33,0.14);color:#e8b021">${ic.play} ${opStar} marcada${opStar!==1?'s':''}</div>
+      </div>`
+    : `<div class="mode-card" style="opacity:.5;cursor:default;border-color:rgba(232,176,33,0.3)">
+        <div class="mode-icon-wrap" style="background:rgba(232,176,33,0.14);font-size:18px;color:#e8b021">☆</div>
+        <div class="mode-title" style="color:#e8b021">Preguntas marcadas</div>
+        <div class="mode-desc">Marca preguntas con ☆ mientras estudias para repasarlas aquí.</div>
+        <div class="mode-pill" style="background:rgba(232,176,33,0.14);color:#e8b021">Ninguna marcada</div>
+      </div>`;
+
+
   const failedCard = opFailed > 0
     ? `<div class="mode-card mc-danger" onclick="startFailedQuizForOp('${opId}')">
         <div class="mode-icon-wrap ic-danger">${ic.falladas}</div>
         <div class="mode-title">Repasar falladas</div>
-        <div class="mode-desc">Repasa las preguntas que has fallado en esta asignatura.</div>
+        <div class="mode-desc">Repasa tus fallos. Una pregunta sale de la lista cuando la aciertas 2 veces seguidas.</div>
         <div class="mode-pill pd">${ic.warn} ${opFailed} pregunta${opFailed!==1?'s':''} pendiente${opFailed!==1?'s':''}</div>
       </div>`
     : `<div class="mode-card mc-danger" style="opacity:.5;cursor:default">
@@ -1836,7 +1868,7 @@ function showOposicionHome(opId) {
     ? `<div class="mode-card mc-accent" onclick="startRealExam('${opId}')">
         <div class="mode-icon-wrap ic-accent">${ic.exam}</div>
         <div class="mode-title">Simulacro Examen Real</div>
-        <div class="mode-desc">50 preguntas. Penalización por error. Sin corrección hasta el final.</div>
+        <div class="mode-desc">40 preguntas, 50 min. Acierto +0,25 · fallo −0,08 · blanco 0. Sin corrección hasta el final, con nota y resumen por tema.</div>
         <div class="mode-pill pa">${ic.play} Empezar simulacro</div>
       </div>`
     : `<div class="mode-card mc-accent" style="opacity:.5;cursor:default">
@@ -1876,9 +1908,10 @@ function showOposicionHome(opId) {
       <div class="mode-card" style="border-color:rgba(74,144,217,0.3)" onclick="startSmartQuiz('${opId}')">
         <div class="mode-icon-wrap" style="background:rgba(74,144,217,0.12)"><svg viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="6.5" stroke="#4a90d9" stroke-width="1.3"/><path d="M6.5 7c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5c0 1.2-.85 2.2-2 2.45V11" stroke="#4a90d9" stroke-width="1.3" stroke-linecap="round"/><circle cx="9" cy="13" r=".8" fill="#4a90d9"/></svg></div>
         <div class="mode-title" style="color:#4a90d9">Repaso Inteligente</div>
-        <div class="mode-desc">Prioriza las preguntas que más has fallado y las que no has visto.</div>
-        <div class="mode-pill" style="background:rgba(74,144,217,0.12);color:#4a90d9">${ic.play} Empezar</div>
+        <div class="mode-desc">Repetición espaciada: te pregunta lo que toca hoy. Lo fallado vuelve pronto y lo dominado cada vez más tarde.</div>
+        <div class="mode-pill" style="background:rgba(74,144,217,0.12);color:#4a90d9">${ic.play} ${opToca} para repasar hoy</div>
       </div>
+      ${starCard}
       ${failedCard}
     </div>
     ${examsBtn}
@@ -2226,6 +2259,7 @@ function renderQuestion() {
         <div class="q-counter">${idx + 1} / ${total}</div>
       </div>
       <div class="q-meta" style="color:${sColor}">${getSubjectName(q.subject)} · ${q.unitName}${seenBadge}</div>
+      <div style="display:flex;justify-content:flex-end;margin-bottom:6px">${starBtn(q)}</div>
       <div class="question-text">${q.q}</div>
       <div class="options" id="options">
         ${q.opts.map((opt, i) => `
@@ -2268,7 +2302,7 @@ function selectOption(selected) {
     fb.className = 'feedback visible correct-fb';
     fbTitle.textContent = '✓ ¡Correcto!';
     fbBody.textContent = q.exp;
-    if (failedIds.has(q.id)) { failedIds.delete(q.id); saveData(); fbBody.textContent += ' (Eliminada de falladas ✓)'; }
+    { const _m = registrarResultado(q, true); saveData(); fbBody.textContent += _m; }
   } else {
     quizState.wrong++;
     questionStats[q.id].wrong++;
@@ -2277,7 +2311,7 @@ function selectOption(selected) {
     fb.className = 'feedback visible wrong-fb';
     fbTitle.textContent = '✗ Incorrecto';
     fbBody.textContent = 'Respuesta correcta: ' + ['A','B','C','D'][correct] + '. ' + q.exp;
-    failedIds.add(q.id); saveData();
+    registrarResultado(q, false); saveData();
   }
   updateStreak();
   document.getElementById('btn-next').classList.add('visible');
@@ -2285,6 +2319,53 @@ function selectOption(selected) {
 }
 
 function nextQuestion() { quizState.index++; renderQuestion(); }
+
+/* ── Resultado de una pregunta: fallos (2 aciertos seguidos) y repetición espaciada ── */
+const SRS_DIAS = [0, 1, 3, 7, 14, 30];
+// Puntuación de las pruebas: 40 preguntas → +0,25 acierto, −0,08 fallo (los exámenes antiguos de 50 usan +0,20 / −0,05)
+function puntosExamen(total) { return total === 40 ? { ok: 0.25, ko: 0.08 } : { ok: 10 / total, ko: 10 / total / 4 }; }
+function registrarResultado(q, ok) {
+  const s = srs[q.id] || { box: 0, due: 0 };
+  let msg = '';
+  if (ok) {
+    s.box = Math.min(s.box + 1, SRS_DIAS.length - 1);
+    s.due = Date.now() + SRS_DIAS[s.box] * 86400000;
+    if (failedIds.has(q.id)) {
+      failStreak[q.id] = (failStreak[q.id] || 0) + 1;
+      if (failStreak[q.id] >= 2) { failedIds.delete(q.id); delete failStreak[q.id]; msg = ' (Eliminada de falladas ✓ acertada 2 veces seguidas)'; }
+      else msg = ' (Acierto 1/2: acierta una más seguida y saldrá de falladas)';
+    }
+  } else {
+    s.box = 0; s.due = Date.now();
+    failedIds.add(q.id); failStreak[q.id] = 0;
+  }
+  srs[q.id] = s;
+  return msg;
+}
+function toca(q) {            // ¿toca repasarla hoy?
+  const s = srs[q.id];
+  if (s) return s.due <= Date.now();
+  return failedIds.has(q.id);
+}
+function toggleStar(id) {
+  if (starredIds.has(id)) starredIds.delete(id); else starredIds.add(id);
+  saveData();
+  document.querySelectorAll('.star-btn[data-qid="' + id + '"]').forEach(function (b) {
+    const on = starredIds.has(id);
+    b.classList.toggle('on', on);
+    b.textContent = on ? '★ Marcada' : '☆ Marcar';
+  });
+}
+function starBtn(q) {
+  const on = starredIds.has(q.id);
+  return '<button type="button" class="star-btn' + (on ? ' on' : '') + '" data-qid="' + q.id + '" onclick="toggleStar(\'' + q.id + '\')">' + (on ? '★ Marcada' : '☆ Marcar') + '</button>';
+}
+function startStarredQuiz(opId) {
+  const qs = shuffle(getQuestionsForOposicion(opId).filter(q => starredIds.has(q.id)));
+  if (qs.length === 0) { alert('Todavía no has marcado ninguna pregunta con ☆.'); return; }
+  quizState = { questions: qs, index: 0, correct: 0, wrong: 0, shuffled: true, mode: 'starred' };
+  renderQuestion();
+}
 
 
 
@@ -2534,17 +2615,28 @@ function processImportedQuestions(questions) {
 /* ════════════════════════════════════════════════════════
    MODO REPASO INTELIGENTE
    ════════════════════════════════════════════════════════ */
+function contarToca(opId) { return getQuestionsForOposicion(opId || 'all').filter(toca).length; }
 function getSmartQuestions(opId, count) {
   const pool = getQuestionsForOposicion(opId || 'all');
-  const scored = pool.map(q => {
-    const stats = questionStats[q.id] || { asked: 0, wrong: 0 };
-    const wrongRate = stats.asked > 0 ? stats.wrong / stats.asked : 0;
-    const notSeen = !seenIds.has(q.id) ? 1 : 0;
-    const isFailed = failedIds.has(q.id) ? 0.5 : 0;
-    return { q, score: wrongRate * 2 + notSeen + isFailed + Math.random() * 0.3 };
-  });
-  scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, count).map(x => x.q);
+  // 1) las que "tocan" hoy (más atrasadas primero)
+  const due = pool.filter(toca).sort((a, b) => ((srs[a.id] && srs[a.id].due) || 0) - ((srs[b.id] && srs[b.id].due) || 0));
+  let sel = due.slice(0, count);
+  // 2) rellenar con preguntas nuevas (sin ver)
+  if (sel.length < count) {
+    const ids = new Set(sel.map(q => q.id));
+    const nuevas = shuffle(pool.filter(q => !seenIds.has(q.id) && !ids.has(q.id)));
+    sel = sel.concat(nuevas.slice(0, count - sel.length));
+  }
+  // 3) si aún faltan, las que más se han fallado
+  if (sel.length < count) {
+    const ids = new Set(sel.map(q => q.id));
+    const resto = pool.filter(q => !ids.has(q.id)).map(q => {
+      const st = questionStats[q.id] || { asked: 0, wrong: 0 };
+      return { q, score: (st.asked ? st.wrong / st.asked : 0) + Math.random() * 0.3 };
+    }).sort((a, b) => b.score - a.score);
+    sel = sel.concat(resto.slice(0, count - sel.length).map(x => x.q));
+  }
+  return shuffle(sel);
 }
 
 function startSmartQuiz(opId) {
@@ -2587,7 +2679,7 @@ function examWizardStep0() {
       <span class="wz-sep">›</span><span class="wz-step">Oposición</span>
     </div>
     <div class="wz-title">¿Para qué oposición?</div>
-    <div class="wz-sub">El examen tendrá 50 preguntas aleatorias con al menos 1 de cada tema.</div>
+    <div class="wz-sub">El examen tendrá 40 preguntas aleatorias con al menos 1 de cada tema y 50 minutos.</div>
     ${cards}${notaBloquesFin()}
   `;
 }
@@ -2608,7 +2700,7 @@ function startRealExam(opId) {
     byUnit[q.unit].push(q);
   });
   const units = Object.keys(byUnit);
-  const TOTAL = Math.min(50, qs.length);
+  const TOTAL = Math.min(40, qs.length);
 
   // Shuffle each unit pool independently
   units.forEach(uid => { byUnit[uid] = shuffle(byUnit[uid]); });
@@ -2628,8 +2720,8 @@ function startRealExam(opId) {
   examAnswers = new Array(selected.length).fill(-1);
   quizState = { questions: selected, index: 0, correct: 0, wrong: 0, shuffled: true, mode: 'exam', oposicion: opId };
   renderExamQuestion();
-  // 90 min for 50 questions, proportional for fewer
-  const timeLimit = Math.round((selected.length / 50) * 90 * 60);
+  // 50 min para 40 preguntas (como la prueba semestral real), proporcional si hay menos
+  const timeLimit = Math.round((selected.length / 40) * 50 * 60);
   setTimeout(() => startExamTimer(timeLimit), 100);
 }
 
@@ -2656,6 +2748,7 @@ function renderExamQuestion() {
         <div class="q-counter">${idx + 1} / ${total}</div>
       </div>
       <div class="q-meta" style="color:${sColor}">${getSubjectName(q.subject)} · ${q.unitName}</div>
+      <div style="display:flex;justify-content:flex-end;margin-bottom:6px">${starBtn(q)}</div>
       <div class="question-text">${q.q}</div>
       <div class="options" id="options">
         ${q.opts.map((opt, i) => `
@@ -2729,11 +2822,25 @@ function finishExam() {
     else wrong++;
   });
 
-  // Score: +0.2 correct, -0.05 wrong, max 10
-  const rawScore = correct * 0.2 - wrong * 0.05;
+  // Nota sobre 10: +0,25 por acierto y −0,08 por fallo (40 preguntas)
+  const pts = puntosExamen(qs.length);
+  const rawScore = correct * pts.ok - wrong * pts.ko;
   const nota = Math.max(0, Math.min(10, rawScore));
   const notaStr = nota.toFixed(2);
   const pass = nota >= 5;
+
+  // Las respuestas del examen también cuentan para fallos y repaso espaciado
+  qs.forEach((q, i) => {
+    const chosen = examAnswers[i];
+    if (chosen === -1) return;
+    const ok = chosen === q.correct;
+    seenIds.add(q.id);
+    if (!questionStats[q.id]) questionStats[q.id] = { asked: 0, wrong: 0 };
+    questionStats[q.id].asked++;
+    if (!ok) questionStats[q.id].wrong++;
+    registrarResultado(q, ok);
+  });
+  saveData(); buildSidebar();
 
   // Save exam
   const examId = 'exam_' + Date.now();
@@ -2772,9 +2879,22 @@ function showExamResults(examId) {
   if (!exam) return;
   const { correct, wrong, skipped, nota, questionsData, answers, oposicion } = exam;
   const total = questionsData.length;
+  const pts = puntosExamen(total);
   const pass = nota >= 5;
   const op = oposiciones[oposicion] || {};
   const dateStr = new Date(exam.date).toLocaleDateString('es-ES', { day:'2-digit', month:'long', year:'numeric', hour:'2-digit', minute:'2-digit' });
+  // Resumen por tema
+  const temas = {};
+  questionsData.forEach((q, i) => {
+    const t = temas[q.unitName] || (temas[q.unitName] = { total: 0, ok: 0, ko: 0, blank: 0 });
+    t.total++;
+    if (answers[i] === -1) t.blank++; else if (answers[i] === q.correct) t.ok++; else t.ko++;
+  });
+  const temasHtml = Object.keys(temas).sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map(n => {
+    const t = temas[n], pc = Math.round(t.ok / t.total * 100);
+    const col = pc >= 70 ? 'var(--success)' : pc >= 50 ? 'var(--warning)' : 'var(--danger)';
+    return `<div class="tema-row"><div class="tema-name" title="${n}">${n}</div><div class="tema-bar"><div style="width:${pc}%;background:${col}"></div></div><div style="width:84px;text-align:right;color:var(--muted)">${t.ok}/${t.total}${t.ko ? ' · ' + t.ko + '✗' : ''}</div></div>`;
+  }).join('');
 
   document.getElementById('main-inner').innerHTML = `
     <div class="results-screen">
@@ -2786,9 +2906,13 @@ function showExamResults(examId) {
       </div>
       <div class="results-breakdown" style="margin-bottom:1.5rem">
         <div class="result-item total"><div class="rnum">${total}</div><div class="rlabel">Preguntas</div></div>
-        <div class="result-item ok"><div class="rnum">${correct}</div><div class="rlabel">Correctas<br><span style="font-size:10px;opacity:.7">+${(correct*0.2).toFixed(2)} pts</span></div></div>
-        <div class="result-item fail"><div class="rnum">${wrong}</div><div class="rlabel">Incorrectas<br><span style="font-size:10px;opacity:.7">-${(wrong*0.05).toFixed(2)} pts</span></div></div>
+        <div class="result-item ok"><div class="rnum">${correct}</div><div class="rlabel">Correctas<br><span style="font-size:10px;opacity:.7">+${(correct*pts.ok).toFixed(2)} pts</span></div></div>
+        <div class="result-item fail"><div class="rnum">${wrong}</div><div class="rlabel">Incorrectas<br><span style="font-size:10px;opacity:.7">-${(wrong*pts.ko).toFixed(2)} pts</span></div></div>
         <div class="result-item total"><div class="rnum" style="color:var(--muted)">${skipped}</div><div class="rlabel">En blanco</div></div>
+      </div>
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:1rem 1.25rem;margin-bottom:1.5rem;text-align:left">
+        <div style="font-size:11px;font-weight:600;color:var(--muted);margin-bottom:10px;text-transform:uppercase;letter-spacing:.05em">Resumen por tema</div>
+        ${temasHtml}
       </div>
       <div class="results-actions" style="margin-bottom:1.5rem">
         <button class="btn-primary visible" onclick="showExamReview('${examId}')">📋 Revisar examen</button>
@@ -2806,6 +2930,7 @@ function showExamReview(examId) {
   const pass = nota >= 5;
   const op = oposiciones[oposicion] || {};
   const letters = ['A','B','C','D'];
+  const pts = puntosExamen(questionsData.length);
   const dateStr = new Date(exam.date).toLocaleDateString('es-ES', { day:'2-digit', month:'long', year:'numeric', hour:'2-digit', minute:'2-digit' });
 
   const questionsHtml = questionsData.map((q, i) => {
@@ -2813,7 +2938,7 @@ function showExamReview(examId) {
     const isCorrect = chosen === q.correct;
     const isSkipped = chosen === -1;
     const cls = isSkipped ? 'q-skipped' : isCorrect ? 'q-correct' : 'q-wrong';
-    const badge = isSkipped ? '<span style="color:var(--muted)">— En blanco</span>' : isCorrect ? '<span style="color:var(--success-text)">✓ Correcta (+0.20 pts)</span>' : '<span style="color:var(--danger-text)">✗ Incorrecta (-0.05 pts)</span>';
+    const badge = isSkipped ? '<span style="color:var(--muted)">— En blanco</span>' : isCorrect ? '<span style="color:var(--success-text)">✓ Correcta (+' + pts.ok.toFixed(2) + ' pts)</span>' : '<span style="color:var(--danger-text)">✗ Incorrecta (-' + pts.ko.toFixed(2) + ' pts)</span>';
     const optsHtml = q.opts.map((opt, oi) => {
       let cls2 = '';
       if (oi === q.correct) cls2 = 'correct-opt';
@@ -2824,6 +2949,7 @@ function showExamReview(examId) {
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
         <span style="font-size:11px;color:var(--muted)">${i+1}.</span>
         ${badge}
+        <span style="margin-left:auto">${starBtn(q)}</span>
       </div>
       <div class="exam-review-q-text">${q.q}</div>
       ${optsHtml}
@@ -3030,15 +3156,16 @@ function showFailed() {
     ${filterHtml}
     <div style="margin-bottom:1.2rem;display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn-primary visible" onclick="startFailedQuizBySubject('${failedSubjectFilter}')">Practicar estas (${filteredFailed.length})</button>
-      <button class="btn-sec" onclick="if(confirm('¿Limpiar TODAS las preguntas falladas?')){failedIds.clear();saveData();buildSidebar();showFailed();}">Limpiar todo</button>
+      <button class="btn-sec" onclick="if(confirm('¿Limpiar TODAS las preguntas falladas?')){failedIds.clear();failStreak={};saveData();buildSidebar();showFailed();}">Limpiar todo</button>
     </div>
     <div class="failed-list">
       ${filteredFailed.map(q => `
         <div class="failed-card">
           <div class="failed-card-meta" style="color:${getSubjectColor(q.subject)}">${getSubjectName(q.subject)} · ${q.unitName}</div>
           <div class="failed-card-q">${q.q}</div>
+          <div style="font-size:11px;margin-bottom:8px;color:${(failStreak[q.id]||0)>=1?'var(--success-text)':'var(--muted)'}">${(failStreak[q.id]||0)>=1 ? '✓ 1/2 aciertos seguidos: una más y sale' : 'Acierta 2 veces seguidas para quitarla'}</div>
           <div class="failed-card-actions">
-            <button class="btn-small danger" onclick="failedIds.delete('${q.id}');saveData();buildSidebar();showFailed();">Quitar de falladas</button>
+            <button class="btn-small danger" onclick="failedIds.delete('${q.id}');delete failStreak['${q.id}'];saveData();buildSidebar();showFailed();">Quitar de falladas</button>
           </div>
         </div>`).join('')}
     </div>
