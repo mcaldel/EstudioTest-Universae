@@ -668,7 +668,7 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
 <body>
 
 <div class="header">
-  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v21-dic · 1396 preg.</small></div>
+  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v22-dic · 1396 preg.</small></div>
   <div id="user-chip-wrap" style="margin-right:4px"></div>
   <div class="header-nav">
     <button class="pill active" id="pill-home" onclick="navTo('home')">Inicio</button>
@@ -1422,6 +1422,7 @@ let questionStats = {};    // {qid: {asked:N, wrong:N}}
 let failStreak = {};       // {qid: aciertos seguidos desde que se falló} (2 = sale de falladas)
 let srs = {};              // repetición espaciada {qid: {box:0-5, due:timestamp}}
 let starredIds = new Set();// preguntas marcadas con estrella
+let mezclarOpciones = false; // mezclar el orden de las respuestas (solo en preguntas que lo permiten)
 let examDates = {};        // fecha y hora de examen por asignatura {sid: 'AAAA-MM-DDTHH:MM'}
 const EXAMENES_DEFECTO = {  // convocatoria enero 2027
   psp:  '2027-01-14T17:30',
@@ -1462,6 +1463,7 @@ function loadData() {
   srs = d.srs || {};
   starredIds = new Set(d.starredIds || []);
   examDates = d.examDates ? d.examDates : Object.assign({}, EXAMENES_DEFECTO);
+  mezclarOpciones = !!d.mezclarOpciones;
   streak = d.streak || { count: 0, lastDate: null };
   // savedExams loaded from Firestore via listenSavedExams()
   subjects = (d.subjects && Object.keys(d.subjects).length > 0) ? d.subjects : {};
@@ -1485,6 +1487,7 @@ function saveData() {
     srs,
     starredIds: Array.from(starredIds),
     examDates,
+    mezclarOpciones,
     streak,
     seedDone,
     embebidasQ,
@@ -1820,10 +1823,12 @@ function showOposicionesList() {
         + cal
         + '</div>';
     })()}
+    ${hoyTocaHtml()}
     ${cuentaAtrasHtml()}
     <button class="btn-sec" style="width:100%;margin-bottom:1rem" onclick="showSearch('all')">🔍 Buscar pregunta</button>
     <div class="home-section-label">Bloques y asignaturas</div>
     ${bloquesHtml}${emptyHtml}
+    ${datosHtml()}
   `;
 }
 
@@ -2266,6 +2271,7 @@ function renderQuestion() {
   const letters = ['A','B','C','D'];
   const sColor = getSubjectColor(q.subject);
   const isUnseen = !seenIds.has(q.id);
+  const perm = ordenOpciones(q); quizState.curPerm = perm;
   const seenBadge = `<span style="font-size:10px;font-weight:600;padding:2px 8px;border-radius:100px;vertical-align:middle;margin-left:6px;${isUnseen?'background:rgba(186,117,23,0.18);color:var(--warning-text)':'background:rgba(167,169,190,0.12);color:var(--muted)'}">
     ${isUnseen ? '★ Nueva' : '↺ Vista'}</span>`;
 
@@ -2280,10 +2286,10 @@ function renderQuestion() {
       <div style="display:flex;justify-content:flex-end;margin-bottom:6px">${starBtn(q)}</div>
       <div class="question-text">${q.q}</div>
       <div class="options" id="options">
-        ${q.opts.map((opt, i) => `
+        ${perm.map((i, pos) => `
           <button class="option-btn" id="opt-${i}" onclick="selectOption(${i})">
-            <span class="option-letter">${letters[i]}</span>
-            <span>${opt}</span>
+            <span class="option-letter">${letters[pos]}</span>
+            <span>${q.opts[i]}</span>
           </button>`).join('')}
       </div>
       <div class="feedback" id="feedback">
@@ -2316,7 +2322,7 @@ function selectOption(selected) {
 
   if (selected === correct) {
     quizState.correct++;
-    opts[selected].classList.add('correct');
+    document.getElementById('opt-' + selected).classList.add('correct');
     fb.className = 'feedback visible correct-fb';
     fbTitle.textContent = '✓ ¡Correcto!';
     fbBody.textContent = q.exp;
@@ -2324,11 +2330,11 @@ function selectOption(selected) {
   } else {
     quizState.wrong++;
     questionStats[q.id].wrong++;
-    opts[selected].classList.add('wrong');
-    opts[correct].classList.add('show-correct');
+    document.getElementById('opt-' + selected).classList.add('wrong');
+    document.getElementById('opt-' + correct).classList.add('show-correct');
     fb.className = 'feedback visible wrong-fb';
     fbTitle.textContent = '✗ Incorrecto';
-    fbBody.textContent = 'Respuesta correcta: ' + ['A','B','C','D'][correct] + '. ' + q.exp;
+    fbBody.textContent = 'Respuesta correcta: ' + ['A','B','C','D'][(quizState.curPerm || [0,1,2,3]).indexOf(correct)] + '. ' + q.exp;
     registrarResultado(q, false); saveData();
   }
   updateStreak();
@@ -2343,6 +2349,120 @@ function nextQuestion() { quizState.index++; renderQuestion(); }
    ESTADÍSTICAS, CUENTA ATRÁS Y BUSCADOR
    ════════════════════════════════════════════════════════ */
 function esDominada(q) { return !!(srs[q.id] && srs[q.id].box >= 2 && !failedIds.has(q.id)); }
+
+
+/* ════════════════════════════════════════════════════════
+   HOY TOCA, REPASO RÁPIDO, MEZCLAR RESPUESTAS, FALLOS DEL EXAMEN, PROGRESO
+   ════════════════════════════════════════════════════════ */
+function puedeMezclar(q) {
+  // No se mezclan las que dicen "todas/ninguna/A y B..." ni las que citan una letra en el comentario
+  const rx = /\b(todas|ninguna|ninguno|ambas|anteriores|opci[oó]n|opciones)\b|\b[ABCD] y [ABCD]\b/i;
+  if (q.opts.some(o => rx.test(o))) return false;
+  if (/respuesta (correcta )?es la [A-D]\b|opci[oó]n [A-D]\b|\bla [A-D]\b|«[A-D]»/.test(q.exp || '')) return false;
+  return true;
+}
+function ordenOpciones(q) {
+  const base = q.opts.map((_, i) => i);
+  return (mezclarOpciones && quizState && quizState.mode !== 'exam' && puedeMezclar(q)) ? shuffle(base) : base;
+}
+function setMezclar(v) { mezclarOpciones = !!v; saveData(); }
+
+// Reparte n preguntas entre asignaturas según lo que queda por dominar y los días que faltan
+function planHoy(n) {
+  const sids = Object.keys(oposiciones).filter(sid => getQuestionsForOposicion(sid).length > 0);
+  if (!sids.length) return [];
+  const conFecha = sids.filter(sid => examDates[sid] && diasHasta(examDates[sid]) >= 0);
+  const usar = conFecha.length ? conFecha : sids;
+  const w = {};
+  usar.forEach(sid => {
+    const r = porDominar(sid);
+    const dias = examDates[sid] ? Math.max(diasHasta(examDates[sid]), 1) : 30;
+    w[sid] = r.faltan / dias;
+  });
+  let total = usar.reduce((s, sid) => s + w[sid], 0);
+  if (total <= 0) { usar.forEach(sid => { w[sid] = 1; }); total = usar.length; }
+  const cuota = {}; let asignadas = 0;
+  usar.forEach(sid => { const c = n * w[sid] / total; cuota[sid] = { k: Math.floor(c), f: c - Math.floor(c) }; asignadas += cuota[sid].k; });
+  usar.slice().sort((a, b) => cuota[b].f - cuota[a].f).slice(0, n - asignadas).forEach(sid => { cuota[sid].k++; });
+  let qs = [];
+  usar.forEach(sid => { if (cuota[sid].k > 0) qs = qs.concat(getSmartQuestions(sid, cuota[sid].k)); });
+  return shuffle(qs);
+}
+function startHoyToca(n) {
+  const qs = planHoy(n);
+  if (!qs.length) { alert('No hay preguntas disponibles.'); return; }
+  quizState = { questions: qs, index: 0, correct: 0, wrong: 0, shuffled: true, mode: 'smart' };
+  renderQuestion();
+}
+function hoyTocaHtml() {
+  const pend = getQuestionsForOposicion('all').filter(toca).length;
+  return '<div style="background:var(--surface);border:1px solid var(--accent);border-radius:var(--radius);padding:12px 14px;margin-bottom:1rem">'
+    + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><span style="font-size:1.3rem">🎯</span><div><div style="font-size:14px;font-weight:700">Hoy toca</div>'
+    + '<div style="font-size:11px;color:var(--muted)">Mezcla tus asignaturas según los exámenes y lo que toca repasar' + (pend ? ' · ' + pend + ' pendientes' : '') + '</div></div></div>'
+    + '<div style="display:flex;gap:8px"><button class="btn-primary visible" style="flex:2" onclick="startHoyToca(25)">▶ Sesión de hoy (25)</button>'
+    + '<button class="btn-sec" style="flex:1" onclick="startHoyToca(10)">⚡ Rápido (10)</button></div>'
+    + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-top:10px;cursor:pointer"><input type="checkbox" ' + (mezclarOpciones ? 'checked ' : '') + 'onchange="setMezclar(this.checked)" style="width:16px;height:16px;accent-color:var(--accent)"> 🔀 Mezclar el orden de las respuestas (así no memorizas la letra)</label></div>';
+}
+
+function startExamFailedQuiz(examId) {
+  const ex = savedExams.find(e => e.id === examId);
+  if (!ex) return;
+  const ids = new Set(ex.questionsData.filter((q, i) => ex.answers[i] !== q.correct).map(q => q.id));
+  const qs = shuffle(allQuestions.filter(q => ids.has(q.id)));
+  if (!qs.length) { alert('¡No hubo fallos en este examen!'); return; }
+  quizState = { questions: qs, index: 0, correct: 0, wrong: 0, shuffled: true, mode: 'examfails' };
+  renderQuestion();
+}
+
+/* ── Guardar y recuperar el progreso en un archivo ── */
+function datosProgreso() {
+  return { tipo: 'estudiotest-progreso', version: 1, fecha: new Date().toISOString(),
+    failedIds: Array.from(failedIds), failStreak, seenIds: Array.from(seenIds), questionStats, srs,
+    starredIds: Array.from(starredIds), examDates, streak, bloquesFin, mezclarOpciones };
+}
+function aplicarProgreso(o) {
+  if (!o || o.tipo !== 'estudiotest-progreso') throw new Error('Este archivo no es un progreso de EstudioTest.');
+  failedIds = new Set(o.failedIds || []); failStreak = o.failStreak || {}; seenIds = new Set(o.seenIds || []);
+  questionStats = o.questionStats || {}; srs = o.srs || {}; starredIds = new Set(o.starredIds || []);
+  examDates = o.examDates || examDates; streak = o.streak || streak; bloquesFin = o.bloquesFin || [];
+  mezclarOpciones = !!o.mezclarOpciones;
+  saveData();
+}
+async function exportarProgreso() {
+  const json = JSON.stringify(datosProgreso());
+  const nombre = 'progreso-estudiotest-' + new Date().toISOString().slice(0, 10) + '.json';
+  try { localStorage.setItem('et_last_backup', String(Date.now())); } catch (e) {}
+  try {
+    const file = new File([json], nombre, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Progreso EstudioTest' }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+  const a = document.createElement('a'); a.href = url; a.download = nombre; document.body.appendChild(a); a.click();
+  setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1000);
+  showSaveToast('💾 Progreso guardado en un archivo', 'ok');
+}
+function importarProgreso(input) {
+  const f = input.files && input.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = function () {
+    try {
+      const o = JSON.parse(r.result);
+      if (!confirm('Se sustituirá tu progreso actual por el del archivo. ¿Continuar?')) return;
+      aplicarProgreso(o); showSaveToast('✓ Progreso recuperado', 'ok'); showHome();
+    } catch (e) { alert('No se pudo importar: ' + e.message); }
+    input.value = '';
+  };
+  r.readAsText(f);
+}
+function datosHtml() {
+  return '<div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;margin:1.25rem 0">'
+    + '<div style="font-size:13px;font-weight:700;margin-bottom:4px">💾 Mi progreso</div>'
+    + '<div style="font-size:11px;color:var(--muted);margin-bottom:10px">Guarda tus fallos, estrellas y repasos en un archivo (por si cambias de móvil o borras el navegador).</div>'
+    + '<div style="display:flex;gap:8px"><button class="btn-sec" style="flex:1" onclick="exportarProgreso()">⬇ Guardar progreso</button>'
+    + '<button class="btn-sec" style="flex:1" onclick="document.getElementById(\'imp-prog\').click()">⬆ Recuperar</button></div>'
+    + '<input type="file" id="imp-prog" accept=".json,application/json" style="display:none" onchange="importarProgreso(this)"></div>';
+}
 
 function diasHasta(fechaHora) {
   const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
@@ -3066,6 +3186,7 @@ function showExamResults(examId) {
       </div>
       <div class="results-actions" style="margin-bottom:1.5rem">
         <button class="btn-primary visible" onclick="showExamReview('${examId}')">📋 Revisar examen</button>
+        ${(wrong + skipped) > 0 ? `<button class="btn-sec" onclick="startExamFailedQuiz('${examId}')">🔁 Repasar fallos y blancos (${wrong + skipped})</button>` : ''}
         <button class="btn-sec" onclick="showOposicionHome('${oposicion}')">Nuevo simulacro</button>
         <button class="btn-sec" onclick="navTo('home')">Inicio</button>
       </div>
