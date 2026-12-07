@@ -668,7 +668,7 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
 <body>
 
 <div class="header">
-  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v25-dic · 1396 preg.</small></div>
+  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v27-dic · 1396 preg.</small></div>
   <div id="user-chip-wrap" style="margin-right:4px"></div>
   <div class="header-nav">
     <button class="pill active" id="pill-home" onclick="navTo('home')">Inicio</button>
@@ -1422,6 +1422,7 @@ let questionStats = {};    // {qid: {asked:N, wrong:N}}
 let failStreak = {};       // {qid: aciertos seguidos desde que se falló} (2 = sale de falladas)
 let srs = {};              // repetición espaciada {qid: {box:0-5, due:timestamp}}
 let starredIds = new Set();// preguntas marcadas con estrella
+let recentIds = [];       // últimas preguntas de las sesiones inteligentes (para no repetirlas)
 let mezclarOpciones = false; // mezclar el orden de las respuestas (solo en preguntas que lo permiten)
 let examDates = {};        // fecha y hora de examen por asignatura {sid: 'AAAA-MM-DDTHH:MM'}
 const EXAMENES_DEFECTO = {  // convocatoria enero 2027
@@ -1462,6 +1463,7 @@ function loadData() {
   failStreak = d.failStreak || {};
   srs = d.srs || {};
   starredIds = new Set(d.starredIds || []);
+  recentIds = d.recentIds || [];
   examDates = d.examDates ? d.examDates : Object.assign({}, EXAMENES_DEFECTO);
   mezclarOpciones = !!d.mezclarOpciones;
   streak = d.streak || { count: 0, lastDate: null };
@@ -1486,6 +1488,7 @@ function saveData() {
     failStreak,
     srs,
     starredIds: Array.from(starredIds),
+    recentIds,
     examDates,
     mezclarOpciones,
     streak,
@@ -2325,7 +2328,7 @@ function selectOption(selected) {
     document.getElementById('opt-' + selected).classList.add('correct');
     fb.className = 'feedback visible correct-fb';
     fbTitle.textContent = '✓ ¡Correcto!';
-    fbBody.textContent = q.exp;
+    fbBody.textContent = expMostrada(q);
     { const _m = registrarResultado(q, true); saveData(); fbBody.textContent += _m; }
   } else {
     quizState.wrong++;
@@ -2334,7 +2337,7 @@ function selectOption(selected) {
     document.getElementById('opt-' + correct).classList.add('show-correct');
     fb.className = 'feedback visible wrong-fb';
     fbTitle.textContent = '✗ Incorrecto';
-    fbBody.textContent = 'Respuesta correcta: ' + ['A','B','C','D'][(quizState.curPerm || [0,1,2,3]).indexOf(correct)] + '. ' + q.exp;
+    fbBody.textContent = 'Respuesta correcta: ' + ['A','B','C','D'][(quizState.curPerm || [0,1,2,3]).indexOf(correct)] + '. ' + expMostrada(q);
     registrarResultado(q, false); saveData();
   }
   updateStreak();
@@ -2359,7 +2362,24 @@ function puedeMezclar(q) {
   const rx = /\b(todas|ninguna|ninguno|ambas|anteriores|opci[oó]n|opciones)\b|\b[ABCD] y [ABCD]\b/i;
   if (q.opts.some(o => rx.test(o))) return false;
   if (/respuesta (correcta )?es la [A-D]\b|opci[oó]n [A-D]\b|\bla [A-D]\b|«[A-D]»/.test(q.exp || '')) return false;
+  // Si el comentario nombra letras fuera del bloque "Por qué…", no se sabría cambiarlas bien: no se mezcla
+  if (/(^|[\s(«"¿])[A-D](?=[\s,.:;)»"]|$)/.test(partesExp(q.exp || '')[0])) return false;
   return true;
+}
+// Separa el comentario en [texto general, bloque "Por qué fallan las otras…"]
+function partesExp(e) {
+  const i = e.search(/Por qué (fallan las otras|todas son correctas)/);
+  return i < 0 ? [e, ''] : [e.slice(0, i), e.slice(i)];
+}
+// Comentario con las letras cambiadas según el orden en que se han mostrado las opciones
+function expMostrada(q) {
+  const e = q.exp || '';
+  const perm = quizState && quizState.curPerm;
+  if (!perm || perm.every((v, i) => v === i)) return e;
+  const [antes, bloque] = partesExp(e);
+  const L = 'ABCD';
+  return antes + bloque.replace(/(^|[\s(«"¿])([A-D])(?=[\s,.:;)»"]|$)/g,
+    (m, pre, l) => pre + L[perm.indexOf(L.indexOf(l))]);
 }
 function ordenOpciones(q) {
   const base = q.opts.map((_, i) => i);
@@ -2391,6 +2411,7 @@ function planHoy(n) {
 function startHoyToca(n) {
   const qs = planHoy(n);
   if (!qs.length) { alert('No hay preguntas disponibles.'); return; }
+  recordarRecientes(qs);
   quizState = { questions: qs, index: 0, correct: 0, wrong: 0, shuffled: true, mode: 'smart' };
   renderQuestion();
 }
@@ -2888,30 +2909,53 @@ function processImportedQuestions(questions) {
 function contarToca(opId) { return getQuestionsForOposicion(opId || 'all').filter(toca).length; }
 function getSmartQuestions(opId, count) {
   const pool = getQuestionsForOposicion(opId || 'all');
-  // 1) las que "tocan" hoy (más atrasadas primero)
-  const due = pool.filter(toca).sort((a, b) => ((srs[a.id] && srs[a.id].due) || 0) - ((srs[b.id] && srs[b.id].due) || 0));
-  let sel = due.slice(0, count);
-  // 2) rellenar con preguntas nuevas (sin ver)
-  if (sel.length < count) {
-    const ids = new Set(sel.map(q => q.id));
-    const nuevas = shuffle(pool.filter(q => !seenIds.has(q.id) && !ids.has(q.id)));
-    sel = sel.concat(nuevas.slice(0, count - sel.length));
-  }
-  // 3) si aún faltan, las que más se han fallado
-  if (sel.length < count) {
-    const ids = new Set(sel.map(q => q.id));
-    const resto = pool.filter(q => !ids.has(q.id)).map(q => {
-      const st = questionStats[q.id] || { asked: 0, wrong: 0 };
-      return { q, score: (st.asked ? st.wrong / st.asked : 0) + Math.random() * 0.3 };
-    }).sort((a, b) => b.score - a.score);
-    sel = sel.concat(resto.slice(0, count - sel.length).map(x => x.q));
-  }
-  return shuffle(sel);
+  const recientes = new Set(recentIds);
+  const muyRecientes = new Set(recentIds.slice(-50));   // las de las últimas ~2 sesiones
+  const elegidas = [], usadas = new Set();
+  const poner = (lista, n) => {
+    for (const q of lista) {
+      if (n <= 0) break;
+      if (usadas.has(q.id)) continue;
+      usadas.add(q.id); elegidas.push(q); n--;
+    }
+  };
+  const faltan = () => count - elegidas.length;
+  const nuevaDeVerdad = q => !muyRecientes.has(q.id);
+  // Las que "tocan" hoy (falladas o vencidas): más atrasadas primero, pero con algo de azar
+  const atraso = q => (Date.now() - ((srs[q.id] && srs[q.id].due) || 0)) / 86400000;
+  const vencidas = pool.filter(toca)
+    .map(q => ({ q, p: Math.min(atraso(q), 30) + Math.random() * 4 - (recientes.has(q.id) ? 3 : 0) }))
+    .sort((a, b) => b.p - a.p).map(x => x.q);
+  const nuevas = shuffle(pool.filter(q => !seenIds.has(q.id)));
+  const resto = pool.filter(q => seenIds.has(q.id) && !toca(q)).map(q => {
+    const st = questionStats[q.id] || { asked: 0, wrong: 0 };
+    return { q, p: (st.asked ? st.wrong / st.asked : 0) + Math.random() * 1.5 - (recientes.has(q.id) ? 1 : 0) };
+  }).sort((a, b) => b.p - a.p).map(x => x.q);
+  // Primero, solo preguntas que NO han salido en las últimas sesiones:
+  // 1) vencidas (máx. 60 % de la sesión, para que entren también preguntas nuevas)
+  poner(vencidas.filter(nuevaDeVerdad), Math.ceil(count * 0.6));
+  // 2) nuevas (sin ver)
+  poner(nuevas.filter(nuevaDeVerdad), faltan());
+  // 3) más vencidas
+  poner(vencidas.filter(nuevaDeVerdad), faltan());
+  // 4) ya vistas que peor se te dan
+  poner(resto.filter(nuevaDeVerdad), faltan());
+  // 5) si todavía faltan (casi no queda nada), se repiten las de las últimas sesiones
+  poner(vencidas, faltan());
+  poner(nuevas, faltan());
+  poner(resto, faltan());
+  return shuffle(elegidas);
+}
+// Recuerda las últimas preguntas de las sesiones "inteligentes" para no repetirlas enseguida
+function recordarRecientes(qs) {
+  recentIds = recentIds.concat(qs.map(q => q.id)).slice(-120);
+  saveData();
 }
 
 function startSmartQuiz(opId) {
   const qs = getSmartQuestions(opId, 20);
   if (qs.length === 0) { alert('No hay preguntas disponibles.'); return; }
+  recordarRecientes(qs);
   quizState = { questions: qs, index: 0, correct: 0, wrong: 0, shuffled: true, mode: 'smart' };
   renderQuestion();
 }
