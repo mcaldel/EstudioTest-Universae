@@ -668,7 +668,7 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
 <body>
 
 <div class="header">
-  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v31-repaso · 1396 preg.</small></div>
+  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v32-menos-repetidas · 1396 preg.</small></div>
   <div id="user-chip-wrap" style="margin-right:4px"></div>
   <div class="header-nav">
     <button class="pill active" id="pill-home" onclick="navTo('home')">Inicio</button>
@@ -2912,7 +2912,7 @@ function contarToca(opId) { return getQuestionsForOposicion(opId || 'all').filte
 function getSmartQuestions(opId, count) {
   const pool = getQuestionsForOposicion(opId || 'all');
   const recientes = new Set(recentIds);
-  const muyRecientes = new Set(recentIds.slice(-50));   // las de las últimas ~2 sesiones
+  const muyRecientes = new Set(recentIds.slice(-75));   // las de las últimas ~3 sesiones
   const elegidas = [], usadas = new Set();
   const poner = (lista, n) => {
     for (const q of lista) {
@@ -2934,8 +2934,8 @@ function getSmartQuestions(opId, count) {
     return { q, p: (st.asked ? st.wrong / st.asked : 0) + Math.random() * 1.5 - (recientes.has(q.id) ? 1 : 0) };
   }).sort((a, b) => b.p - a.p).map(x => x.q);
   // Primero, solo preguntas que NO han salido en las últimas sesiones:
-  // 1) vencidas (máx. 60 % de la sesión, para que entren también preguntas nuevas)
-  poner(vencidas.filter(nuevaDeVerdad), Math.ceil(count * 0.6));
+  // 1) vencidas (máx. 40 % de la sesión, para que entren también preguntas nuevas)
+  poner(vencidas.filter(nuevaDeVerdad), Math.max(1, Math.round(count * 0.4)));
   // 2) nuevas (sin ver)
   poner(nuevas.filter(nuevaDeVerdad), faltan());
   // 3) más vencidas
@@ -2950,7 +2950,7 @@ function getSmartQuestions(opId, count) {
 }
 // Recuerda las últimas preguntas de las sesiones "inteligentes" para no repetirlas enseguida
 function recordarRecientes(qs) {
-  recentIds = recentIds.concat(qs.map(q => q.id)).slice(-120);
+  recentIds = recentIds.concat(qs.map(q => q.id)).slice(-150);
   saveData();
 }
 
