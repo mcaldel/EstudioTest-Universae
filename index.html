@@ -668,7 +668,7 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
 <body>
 
 <div class="header">
-  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v30-bloque3 · 1396 preg.</small></div>
+  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v31-repaso · 1396 preg.</small></div>
   <div id="user-chip-wrap" style="margin-right:4px"></div>
   <div class="header-nav">
     <button class="pill active" id="pill-home" onclick="navTo('home')">Inicio</button>
@@ -1924,7 +1924,7 @@ function showOposicionHome(opId) {
       <div class="mode-card mc-success" onclick="showReviewForOp('${opId}')">
         <div class="mode-icon-wrap ic-success">${ic.repaso}</div>
         <div class="mode-title">Repasar Test</div>
-        <div class="mode-desc">Repasa todas las preguntas de esta asignatura por tema.</div>
+        <div class="mode-desc">Lee las preguntas con la respuesta correcta marcada y su explicación, por tema, para memorizar.</div>
         <div class="mode-pill ps">${ic.play} Repasar</div>
       </div>
       <div class="mode-card" style="border-color:rgba(74,144,217,0.3)" onclick="startSmartQuiz('${opId}')">
@@ -1953,10 +1953,12 @@ function startFailedQuizForOp(opId) {
 }
 
 function showReviewForOp(opId) {
-  wizardOposicion = opId;
-  currentOposicionFilter = opId;
-  wizardMode = 'repaso';
-  wizardStep1();
+  // Modo repaso: lista de preguntas con la respuesta correcta marcada y su explicación (para memorizar)
+  reviewSubjectFilter = (typeof subjects !== 'undefined' && subjects[opId]) ? opId : 'all';
+  reviewUnitFilter = 'all';
+  currentNav = 'review';
+  showReview();
+  window.scrollTo(0, 0);
 }
 
 /* ── WIZARD — Paso 0: Oposición ── */
