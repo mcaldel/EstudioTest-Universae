@@ -684,7 +684,7 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
 <body>
 
 <div class="header">
-  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v37-lecciones · 1396 preg.</small></div>
+  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v38-lecciones · 1396 preg.</small></div>
   <div id="user-chip-wrap" style="margin-right:4px"></div>
   <div class="header-nav">
     <button class="pill active" id="pill-home" onclick="navTo('home')">Inicio</button>
@@ -2377,7 +2377,7 @@ function esDominada(q) { return !!(srs[q.id] && srs[q.id].box >= 2 && !failedIds
    ════════════════════════════════════════════════════════ */
 function puedeMezclar(q) {
   // No se mezclan las que dicen "todas/ninguna/A y B..." ni las que citan una letra en el comentario
-  const rx = /\b(todas|ninguna|ninguno|ambas|anteriores|opci[oó]n|opciones)\b|\b[ABCD] y [ABCD]\b/i;
+  const rx = /\b(todas|ninguna|ninguno|ambas|anteriores|opci[oó]n|opciones)\b|\b[ABCD]\s?[ye]\s?[ABCD]\b|\b(primera|segunda|tercera|cuarta|[uú]ltima|[uú]ltimas|primeras)\b/i;
   if (q.opts.some(o => rx.test(o))) return false;
   if (/respuesta (correcta )?es la [A-D]\b|opci[oó]n [A-D]\b|\bla [A-D]\b|«[A-D]»/.test(q.exp || '')) return false;
   // Si el comentario nombra letras fuera del bloque "Por qué…", no se sabría cambiarlas bien: no se mezcla
