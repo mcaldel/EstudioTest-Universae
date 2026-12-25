@@ -145,7 +145,7 @@
   // Uso personal: siempre se entra automáticamente con un único usuario local (sin registro ni contraseña)
   var LOCAL_USER = { uid: 'local_personal', email: 'mcalzadodelgado@gmail.com' };
   authObj.currentUser = userObj(LOCAL_USER);
-  if (!localStorage.getItem('et_name_' + LOCAL_USER.uid)) localStorage.setItem('et_name_' + LOCAL_USER.uid, 'Yo');
+  var _nk = 'et_name_' + LOCAL_USER.uid, _nv = localStorage.getItem(_nk); if (!_nv || _nv === 'Yo') localStorage.setItem(_nk, 'Miguel');
 
   // Si se modifica desde otra pestaña, refrescar
   window.addEventListener('storage', function (e) { if (e.key === DB_KEY) notify(); });
@@ -566,6 +566,12 @@
   .rv-exp.rv-clave { border-left: 3px solid var(--success); }
   .rv-exp.rv-clave .rv-exp-label { color: var(--success-text); }
   .rv-tools { margin-bottom: 1rem; }
+  .rv-tapada .rv-opt { cursor: pointer; }
+  .rv-tapada .rv-opt:active { border-color: var(--accent); background: var(--accent-bg); }
+  .rv-opt.rv-wrong { border-color: var(--danger); background: var(--danger-bg); color: var(--danger-text); }
+  .rv-opt.rv-wrong .rv-opt-letter { background: var(--danger); color: #fff; }
+  .rv-card.rv-ok .rv-descarte { display: none; }
+  .rv-card.rv-fail .rv-resp { color: var(--danger-text); }
   .rv-tapada .rv-opt.rv-correct { border-color: var(--border); background: transparent; color: var(--muted); }
   .rv-tapada .rv-opt.rv-correct .rv-opt-letter { background: var(--surface2); color: var(--muted); }
   .rv-tapada .rv-sol { display: none; }
@@ -700,7 +706,7 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
 <body>
 
 <div class="header">
-  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v41-acogedora · 1396 preg.</small></div>
+  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v42-test-repaso · 1396 preg.</small></div>
   <div id="user-chip-wrap" style="margin-right:4px"></div>
   <div class="header-nav">
     <button class="pill active" id="pill-home" onclick="navTo('home')">Inicio</button>
@@ -3474,12 +3480,40 @@ function showResults() {
 }
 
 /* ── REVIEW VIEW ── */
-var reviewHide = false, reviewMix = false, reviewOp = null;
+var reviewHide = false, reviewMix = false, reviewOp = null, reviewFailed = false;
 function rvFab() {
   let f = document.getElementById('rv-fab');
-  if (!f) { f = document.createElement('button'); f.id = 'rv-fab'; f.onclick = function () { reviewHide = !reviewHide; showReview(); }; document.body.appendChild(f); }
-  f.className = reviewHide ? 'on' : '';
-  f.innerHTML = reviewHide ? '👁 Mostrar respuestas' : '🙈 Tapar respuestas';
+  if (!f) { f = document.createElement('button'); f.id = 'rv-fab'; f.onclick = rvFabClick; document.body.appendChild(f); }
+  rvFabActualizar();
+}
+function rvRestantes() { return document.querySelectorAll('.rv-card.rv-tapada').length; }
+function rvFabActualizar() {
+  const f = document.getElementById('rv-fab'); if (!f) return;
+  if (reviewHide && rvRestantes() > 0) { f.className = 'on'; f.innerHTML = '👁 Mostrar respuestas'; }
+  else { f.className = ''; f.innerHTML = '🙈 Tapar respuestas'; }
+}
+function rvFabClick() {
+  if (reviewHide && rvRestantes() > 0) reviewHide = false;   // mostrar todas
+  else reviewHide = true;                                    // tapar todas (otra vez)
+  showReview();
+}
+function rvCerrar(card) { card.classList.remove('rv-tapada'); const b = card.querySelector('.rv-ver'); if (b) b.remove(); rvFabActualizar(); }
+function rvVer(btn) { rvCerrar(btn.closest('.rv-card')); }
+function rvElegir(el, i) {
+  const card = el.closest('.rv-card');
+  if (!card || !card.classList.contains('rv-tapada')) return;
+  const q = allQuestions.find(x => x.id === card.dataset.qid); if (!q) return;
+  const ok = (i === q.correct);
+  seenIds.add(q.id);
+  if (!questionStats[q.id]) questionStats[q.id] = { asked: 0, wrong: 0 };
+  questionStats[q.id].asked++;
+  if (!ok) questionStats[q.id].wrong++;
+  registrarResultado(q, ok); saveData();
+  card.classList.add(ok ? 'rv-ok' : 'rv-fail');
+  if (!ok) el.classList.add('rv-wrong');
+  const r = card.querySelector('.rv-resp');
+  if (r) r.insertAdjacentHTML('afterbegin', ok ? '✔ ¡Correcto! ' : '✘ Has fallado. ');
+  rvCerrar(card);
 }
 function rvFabQuitar() { const f = document.getElementById('rv-fab'); if (f) f.remove(); }
 function showReview() {
@@ -3510,6 +3544,8 @@ function showReview() {
   if (reviewSubjectFilter !== 'all') qs = qs.filter(q => q.subject === reviewSubjectFilter);
   if (reviewUnitFilter !== 'all')    qs = qs.filter(q => q.unit === reviewUnitFilter);
 
+  const totalFalladas = qs.filter(q => failedIds.has(q.id)).length;
+  if (reviewFailed) qs = qs.filter(q => failedIds.has(q.id));
   if (reviewMix) { qs = shuffle(qs); }
   const byUnit = [];
   const unitSeen = {};
@@ -3530,7 +3566,7 @@ function showReview() {
     const tapa = reviewHide;
     const optsHtml = q.opts.map((opt, i) => {
       const isCorrect = i === q.correct;
-      return `<div class="rv-opt ${isCorrect ? 'rv-correct' : 'rv-other'}"><span class="rv-opt-letter">${letters[i]}</span><span>${opt}</span></div>`;
+      return `<div class="rv-opt ${isCorrect ? 'rv-correct' : 'rv-other'}" ${tapa ? `onclick="rvElegir(this,${i})"` : ''}><span class="rv-opt-letter">${letters[i]}</span><span>${opt}</span></div>`;
     }).join('');
     const pe = partesExp(q.exp || '');
     const claveTxt = (pe[0] || '').trim();
@@ -3538,12 +3574,12 @@ function showReview() {
     const expHtml = q.exp ? `<div class="rv-exp rv-clave"><div class="rv-exp-label">✅ Para recordarla</div>${claveTxt || q.exp}</div>` +
       (descTxt ? `<div class="rv-exp rv-descarte"><div class="rv-exp-label">❌ Cómo descartar las otras</div>${descTxt}</div>` : '') : '';
     const resp = `<div class="rv-resp">Respuesta: <b>${letters[q.correct]}</b> · ${q.opts[q.correct]}</div>`;
-    return `<div class="rv-card ${tapa ? 'rv-tapada' : ''}">
+    return `<div class="rv-card ${tapa ? 'rv-tapada' : ''}" data-qid="${q.id}">
       <div class="rv-card-meta" style="color:${sColor}">${getSubjectName(q.subject)} · ${q.unitName}</div>
       <div class="rv-num">Pregunta ${qIndex} de ${qs.length}</div>
       <div class="rv-question">${q.q}</div>
       <div class="rv-opts">${optsHtml}</div>
-      ${tapa ? `<button class="rv-ver" onclick="this.parentNode.classList.remove('rv-tapada');this.remove()">👁 Ver respuesta</button>` : ''}
+      ${tapa ? `<button class="rv-ver" onclick="rvVer(this)">👁 Ver respuesta</button>` : ''}
       <div class="rv-sol">${resp}${expHtml}</div>
     </div>`;
   }).join('');
@@ -3551,8 +3587,9 @@ function showReview() {
   inner.innerHTML = `
     <div class="rv-top"><button class="wz-back" onclick="navTo('home')">← Inicio</button></div>
     <div class="rv-header"><h2>📖 ${reviewSubjectFilter==='all' ? 'Modo repaso' : getSubjectName(reviewSubjectFilter)}</h2><span class="rv-count-badge">${qs.length} pregunta${qs.length!==1?'s':''}</span></div>
-    <div class="rv-help">Lee cada pregunta con su respuesta marcada. Pulsa <b>Tapar respuestas</b> para probarte tú primero.</div>
-    ${qs.length === 0 ? '<div class="empty-state"><div class="empty-icon">📭</div><p>No hay preguntas en esta selección.</p></div>'
+    <div class="rv-help">${reviewHide ? 'Modo test: toca la respuesta que creas correcta. Si fallas, te enseño cómo descartar las otras.' : 'Lee cada pregunta con su respuesta marcada. Pulsa <b>Tapar respuestas</b> para probarte tú primero.'}</div>
+    <div class="rv-tools"><button class="stab ${reviewFailed?'active':''}" onclick="reviewFailed=!reviewFailed;showReview()">❌ Solo las falladas (${totalFalladas})</button></div>
+    ${qs.length === 0 ? `<div class="empty-state"><div class="empty-icon">${reviewFailed ? '🎉' : '📭'}</div><p>${reviewFailed ? 'No tienes preguntas falladas en esta asignatura.' : 'No hay preguntas en esta selección.'}</p></div>`
                      : `<div class="rv-list">${cardsHtml}</div>`}
   `;
   rvFab();
