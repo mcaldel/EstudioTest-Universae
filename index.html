@@ -185,14 +185,14 @@
 
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
-    --bg: #0f0e17; --surface: #1a1929; --surface2: #211f35;
-    --border: rgba(255,255,255,0.08); --border2: rgba(255,255,255,0.15);
+    --bg: #131a2b; --surface: #1d2640; --surface2: #263152;
+    --border: rgba(255,255,255,0.10); --border2: rgba(255,255,255,0.18);
     --text: #fffffe; --muted: #a7a9be;
-    --accent: #7f77dd; --accent-light: #afa9ec; --accent-bg: rgba(127,119,221,0.12);
+    --accent: #7c7df0; --accent-light: #b4b5fb; --accent-bg: rgba(127,119,221,0.12);
     --success: #1d9e75; --success-bg: rgba(29,158,117,0.12); --success-text: #5dcaa5;
     --danger: #d85a30; --danger-bg: rgba(216,90,48,0.12); --danger-text: #f0997b;
     --warning: #ba7517; --warning-bg: rgba(186,117,23,0.12); --warning-text: #fac775;
-    --radius: 12px; --radius-sm: 8px;
+    --radius: 18px; --radius-sm: 12px;
   }
   body { font-family: 'DM Sans', -apple-system, 'Helvetica Neue', system-ui, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
 
@@ -570,6 +570,12 @@
   .rv-tapada .rv-opt.rv-correct .rv-opt-letter { background: var(--surface2); color: var(--muted); }
   .rv-tapada .rv-sol { display: none; }
   .rv-ver { width: 100%; padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--accent); background: var(--accent-bg); color: var(--accent-light); font-size: 14px; font-weight: 600; }
+  #rv-fab { position: fixed; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); z-index: 50; padding: 14px 20px; border-radius: 100px; border: none; background: var(--accent); color: #fff; font-size: 15px; font-weight: 700; box-shadow: 0 6px 20px rgba(0,0,0,0.45); font-family: inherit; }
+  #rv-fab.on { background: var(--success); }
+  #rv-fab:active { transform: scale(0.97); }
+  .rv-top { margin-bottom: 12px; }
+  .rv-help { font-size: 13px; color: var(--muted); margin-bottom: 1.25rem; line-height: 1.5; }
+  .rv-list { padding-bottom: 90px; }
   .rv-unit-divider { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); padding: 6px 0 4px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
 
   /* ── SELECTOR RÁPIDO DE ASIGNATURA ── */
@@ -694,7 +700,7 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
 <body>
 
 <div class="header">
-  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v40-memorizar · 1396 preg.</small></div>
+  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v41-acogedora · 1396 preg.</small></div>
   <div id="user-chip-wrap" style="margin-right:4px"></div>
   <div class="header-nav">
     <button class="pill active" id="pill-home" onclick="navTo('home')">Inicio</button>
@@ -1715,7 +1721,7 @@ function resetSeenIds() {
 }
 
 function navTo(view) {
-  reviewOp = null;
+  reviewOp = null; rvFabQuitar();
   // Warn if leaving an active exam
   if (quizState && quizState.mode === 'exam' && !quizState.finished) {
     if (!confirm('¿Salir del simulacro? El examen no se guardará.')) return;
@@ -1825,7 +1831,7 @@ function showOposicionesList() {
     }
   }
   document.getElementById('main-inner').innerHTML = bannerHtml + `
-    <div class="home-hero"><h1>Estudio<span>Test</span></h1>${currentUser ? `<div style="font-size:13px;color:var(--muted);margin-top:4px">Bienvenido, <strong style="color:var(--text)">${escHtml(currentUser.name)}</strong></div>` : ''}</div>
+    <div class="home-hero"><h1>Estudio<span>Test</span></h1><div style="font-size:15px;color:var(--muted);margin-top:6px">¡Hola${currentUser && currentUser.name && currentUser.name.toLowerCase()!=='yo' ? ', <strong style="color:var(--text)">'+escHtml(currentUser.name)+'</strong>' : ''}! 👋 ¿Qué repasamos hoy?</div></div>
 
     ${(function(){
       if (!streak.count && !((streak.days||[]).length)) return '';
@@ -3469,6 +3475,13 @@ function showResults() {
 
 /* ── REVIEW VIEW ── */
 var reviewHide = false, reviewMix = false, reviewOp = null;
+function rvFab() {
+  let f = document.getElementById('rv-fab');
+  if (!f) { f = document.createElement('button'); f.id = 'rv-fab'; f.onclick = function () { reviewHide = !reviewHide; showReview(); }; document.body.appendChild(f); }
+  f.className = reviewHide ? 'on' : '';
+  f.innerHTML = reviewHide ? '👁 Mostrar respuestas' : '🙈 Tapar respuestas';
+}
+function rvFabQuitar() { const f = document.getElementById('rv-fab'); if (f) f.remove(); }
 function showReview() {
   const inner = document.getElementById('main-inner');
   const baseQs = (reviewOp && typeof getQuestionsForOposicion === 'function') ? getQuestionsForOposicion(reviewOp) : allQuestions;
@@ -3536,12 +3549,13 @@ function showReview() {
   }).join('');
 
   inner.innerHTML = `
-    <div class="rv-header"><h2>📖 Modo repaso</h2><span class="rv-count-badge">${qs.length} pregunta${qs.length!==1?'s':''}</span></div>
-    <div class="rv-tools"><button class="stab ${reviewMix?'active':''}" onclick="reviewMix=!reviewMix;showReview()">🔀 ${reviewMix?'Temas mezclados (toca para ordenar por tema)':'Mezclar todos los temas'}</button> <button class="stab ${reviewHide?'active':''}" onclick="reviewHide=!reviewHide;showReview()">🙈 ${reviewHide?'Respuestas tapadas (toca para verlas todas)':'Tapar respuestas para memorizar'}</button></div>
-    ${subjectHtml}${unitHtml}
+    <div class="rv-top"><button class="wz-back" onclick="navTo('home')">← Inicio</button></div>
+    <div class="rv-header"><h2>📖 ${reviewSubjectFilter==='all' ? 'Modo repaso' : getSubjectName(reviewSubjectFilter)}</h2><span class="rv-count-badge">${qs.length} pregunta${qs.length!==1?'s':''}</span></div>
+    <div class="rv-help">Lee cada pregunta con su respuesta marcada. Pulsa <b>Tapar respuestas</b> para probarte tú primero.</div>
     ${qs.length === 0 ? '<div class="empty-state"><div class="empty-icon">📭</div><p>No hay preguntas en esta selección.</p></div>'
                      : `<div class="rv-list">${cardsHtml}</div>`}
   `;
+  rvFab();
 }
 
 /* ── FAILED VIEW ── */
