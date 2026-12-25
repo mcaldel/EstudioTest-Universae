@@ -560,6 +560,16 @@
   .rv-opt.rv-other .rv-opt-letter { background: var(--surface2); color: var(--muted); }
   .rv-exp { font-size: 13px; line-height: 1.6; color: var(--muted); padding: 10px 14px; background: var(--surface2); border-radius: var(--radius-sm); border-left: 3px solid var(--accent); }
   .rv-exp-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--accent); margin-bottom: 4px; }
+  .rv-resp { font-size: 14px; font-weight: 600; color: var(--success-text); margin-bottom: 8px; }
+  .rv-exp.rv-descarte { margin-top: 8px; border-left: 3px solid #e5707a; }
+  .rv-exp.rv-descarte .rv-exp-label { color: #e5707a; }
+  .rv-exp.rv-clave { border-left: 3px solid var(--success); }
+  .rv-exp.rv-clave .rv-exp-label { color: var(--success-text); }
+  .rv-tools { margin-bottom: 1rem; }
+  .rv-tapada .rv-opt.rv-correct { border-color: var(--border); background: transparent; color: var(--muted); }
+  .rv-tapada .rv-opt.rv-correct .rv-opt-letter { background: var(--surface2); color: var(--muted); }
+  .rv-tapada .rv-sol { display: none; }
+  .rv-ver { width: 100%; padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--accent); background: var(--accent-bg); color: var(--accent-light); font-size: 14px; font-weight: 600; }
   .rv-unit-divider { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); padding: 6px 0 4px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
 
   /* ── SELECTOR RÁPIDO DE ASIGNATURA ── */
@@ -684,7 +694,7 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
 <body>
 
 <div class="header">
-  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v38-lecciones · 1396 preg.</small></div>
+  <div class="header-title">Estudio<span>Test</span><small id="ver-app" style="font-size:9px;font-weight:500;opacity:.55;margin-left:6px;letter-spacing:0">v40-memorizar · 1396 preg.</small></div>
   <div id="user-chip-wrap" style="margin-right:4px"></div>
   <div class="header-nav">
     <button class="pill active" id="pill-home" onclick="navTo('home')">Inicio</button>
@@ -1705,6 +1715,7 @@ function resetSeenIds() {
 }
 
 function navTo(view) {
+  reviewOp = null;
   // Warn if leaving an active exam
   if (quizState && quizState.mode === 'exam' && !quizState.finished) {
     if (!confirm('¿Salir del simulacro? El examen no se guardará.')) return;
@@ -1970,7 +1981,14 @@ function startFailedQuizForOp(opId) {
 
 function showReviewForOp(opId) {
   // Modo repaso: lista de preguntas con la respuesta correcta marcada y su explicación (para memorizar)
-  reviewSubjectFilter = (typeof subjects !== 'undefined' && subjects[opId]) ? opId : 'all';
+  const esAsig = (typeof subjects !== 'undefined' && subjects[opId]);
+  reviewOp = esAsig ? null : opId;
+  reviewMix = false;
+  reviewSubjectFilter = esAsig ? opId : 'all';
+  if (!esAsig) {
+    const sids = Object.keys(subjects).filter(sid => getQuestionsForOposicion(opId).some(q => q.subject === sid));
+    if (sids.length) reviewSubjectFilter = sids[0];
+  }
   reviewUnitFilter = 'all';
   currentNav = 'review';
   showReview();
@@ -3450,14 +3468,16 @@ function showResults() {
 }
 
 /* ── REVIEW VIEW ── */
+var reviewHide = false, reviewMix = false, reviewOp = null;
 function showReview() {
   const inner = document.getElementById('main-inner');
-  const subjectIds = Object.keys(subjects).filter(sid => allQuestions.some(q => q.subject === sid));
+  const baseQs = (reviewOp && typeof getQuestionsForOposicion === 'function') ? getQuestionsForOposicion(reviewOp) : allQuestions;
+  const subjectIds = Object.keys(subjects).filter(sid => baseQs.some(q => q.subject === sid));
 
   let subjectHtml = `<div class="subject-tabs" style="margin-bottom:1rem">
-    <button class="stab ${reviewSubjectFilter==='all'?'active':''}" onclick="reviewSubjectFilter='all';reviewUnitFilter='all';showReview()">Todas (${allQuestions.length})</button>`;
+    <button class="stab ${reviewSubjectFilter==='all'?'active':''}" onclick="reviewSubjectFilter='all';reviewUnitFilter='all';showReview()">Todas (${baseQs.length})</button>`;
   subjectIds.forEach(sid => {
-    const cnt = allQuestions.filter(q => q.subject === sid).length;
+    const cnt = baseQs.filter(q => q.subject === sid).length;
     subjectHtml += `<button class="stab ${reviewSubjectFilter===sid?'active':''}" onclick="reviewSubjectFilter='${sid}';reviewUnitFilter='all';showReview()">${getSubjectName(sid)} (${cnt})</button>`;
   });
   subjectHtml += `</div>`;
@@ -3473,14 +3493,15 @@ function showReview() {
     unitHtml += `</div>`;
   }
 
-  let qs = [...allQuestions];
+  let qs = [...baseQs];
   if (reviewSubjectFilter !== 'all') qs = qs.filter(q => q.subject === reviewSubjectFilter);
   if (reviewUnitFilter !== 'all')    qs = qs.filter(q => q.unit === reviewUnitFilter);
 
+  if (reviewMix) { qs = shuffle(qs); }
   const byUnit = [];
   const unitSeen = {};
   qs.forEach(q => {
-    if (!unitSeen[q.unit]) { unitSeen[q.unit] = true; byUnit.push({ type: 'divider', unitName: q.unitName, subject: q.subject }); }
+    if (!reviewMix && !unitSeen[q.unit]) { unitSeen[q.unit] = true; byUnit.push({ type: 'divider', unitName: q.unitName, subject: q.subject }); }
     byUnit.push({ type: 'question', q });
   });
 
@@ -3493,21 +3514,30 @@ function showReview() {
     }
     const q = item.q; qIndex++;
     const sColor = getSubjectColor(q.subject);
+    const tapa = reviewHide;
     const optsHtml = q.opts.map((opt, i) => {
       const isCorrect = i === q.correct;
       return `<div class="rv-opt ${isCorrect ? 'rv-correct' : 'rv-other'}"><span class="rv-opt-letter">${letters[i]}</span><span>${opt}</span></div>`;
     }).join('');
-    return `<div class="rv-card">
+    const pe = partesExp(q.exp || '');
+    const claveTxt = (pe[0] || '').trim();
+    const descTxt = (pe[1] || '').trim().replace(/^Por qué (fallan las otras|todas son correctas)\s*:?\s*/i, (m0, g) => g.toLowerCase().startsWith('todas') ? 'Todas son correctas: ' : '').replace(/^[:\s]+/, '');
+    const expHtml = q.exp ? `<div class="rv-exp rv-clave"><div class="rv-exp-label">✅ Para recordarla</div>${claveTxt || q.exp}</div>` +
+      (descTxt ? `<div class="rv-exp rv-descarte"><div class="rv-exp-label">❌ Cómo descartar las otras</div>${descTxt}</div>` : '') : '';
+    const resp = `<div class="rv-resp">Respuesta: <b>${letters[q.correct]}</b> · ${q.opts[q.correct]}</div>`;
+    return `<div class="rv-card ${tapa ? 'rv-tapada' : ''}">
       <div class="rv-card-meta" style="color:${sColor}">${getSubjectName(q.subject)} · ${q.unitName}</div>
       <div class="rv-num">Pregunta ${qIndex} de ${qs.length}</div>
       <div class="rv-question">${q.q}</div>
       <div class="rv-opts">${optsHtml}</div>
-      ${q.exp ? `<div class="rv-exp"><div class="rv-exp-label">Explicación</div>${q.exp}</div>` : ''}
+      ${tapa ? `<button class="rv-ver" onclick="this.parentNode.classList.remove('rv-tapada');this.remove()">👁 Ver respuesta</button>` : ''}
+      <div class="rv-sol">${resp}${expHtml}</div>
     </div>`;
   }).join('');
 
   inner.innerHTML = `
     <div class="rv-header"><h2>📖 Modo repaso</h2><span class="rv-count-badge">${qs.length} pregunta${qs.length!==1?'s':''}</span></div>
+    <div class="rv-tools"><button class="stab ${reviewMix?'active':''}" onclick="reviewMix=!reviewMix;showReview()">🔀 ${reviewMix?'Temas mezclados (toca para ordenar por tema)':'Mezclar todos los temas'}</button> <button class="stab ${reviewHide?'active':''}" onclick="reviewHide=!reviewHide;showReview()">🙈 ${reviewHide?'Respuestas tapadas (toca para verlas todas)':'Tapar respuestas para memorizar'}</button></div>
     ${subjectHtml}${unitHtml}
     ${qs.length === 0 ? '<div class="empty-state"><div class="empty-icon">📭</div><p>No hay preguntas en esta selección.</p></div>'
                      : `<div class="rv-list">${cardsHtml}</div>`}
